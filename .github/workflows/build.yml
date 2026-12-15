@@ -26,8 +26,16 @@ jobs:
           set -o pipefail
           UDID=$(xcrun simctl list devices available -j | jq -r '[.devices | to_entries[] | select(.key|test("iOS")) | .value[] | select(.name|test("^iPhone"))][0].udid')
           echo "Simulator: $UDID"
-          xcodebuild test -project Mono.xcodeproj -scheme Mono -destination "id=$UDID" | tee test.log | grep -E "Test Case|error:|warning: .*Mono/|\*\* TEST" || true
-          grep -q "\*\* TEST SUCCEEDED \*\*" test.log
+          echo "::notice::Simulator $UDID"
+          xcodebuild test -project Mono.xcodeproj -scheme Mono -destination "id=$UDID" > test.log 2>&1 || true
+          grep -E "Test Case .*(passed|failed|skipped)|\*\* TEST" test.log || true
+          # Surface compile errors and test failures as public annotations (file:line[:col]: error: msg).
+          grep -E "^/.*:[0-9]+(:[0-9]+)?: error: " test.log | sort -u | head -40 | \
+            sed -E "s#^$PWD/##; s#^([^:]+):([0-9]+):([0-9]+): error: (.*)#::error file=\1,line=\2,col=\3::\4#; s#^([^:]+):([0-9]+): error: (.*)#::error file=\1,line=\2::\3#" || true
+          if ! grep -q "\*\* TEST SUCCEEDED \*\*" test.log; then
+            tail -n 25 test.log | sed 's/^/::warning::/'
+            exit 1
+          fi
 
       - name: Build unsigned IPA
         run: |

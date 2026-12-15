@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 @testable import Mono
 
@@ -39,10 +40,12 @@ final class ShotFinderTests: XCTestCase {
 
     func testGuidance() {
         let size = CGSize(width: 900, height: 1200)
-        XCTAssertEqual(ShotFinder.guidance(target: CGRect(x: 300, y: 100, width: 300, height: 400), view: size), .move(.up))
-        XCTAssertEqual(ShotFinder.guidance(target: CGRect(x: 0, y: 400, width: 300, height: 400), view: size), .move(.left))
-        XCTAssertEqual(ShotFinder.guidance(target: CGRect(x: 600, y: 400, width: 300, height: 400), view: size), .move(.right))
-        XCTAssertEqual(ShotFinder.guidance(target: CGRect(x: 300, y: 900, width: 300, height: 400), view: size), .move(.down))
+        XCTAssertEqual(ShotFinder.guidance(target: CGRect(x: 300, y: 100, width: 300, height: 400), view: size), .move(x: nil, y: .up))
+        XCTAssertEqual(ShotFinder.guidance(target: CGRect(x: 0, y: 400, width: 300, height: 400), view: size), .move(x: .left, y: nil))
+        XCTAssertEqual(ShotFinder.guidance(target: CGRect(x: 600, y: 400, width: 300, height: 400), view: size), .move(x: .right, y: nil))
+        XCTAssertEqual(ShotFinder.guidance(target: CGRect(x: 300, y: 900, width: 300, height: 400), view: size), .move(x: nil, y: .down))
+        // Off on both axes: both directions at once, like "right & up".
+        XCTAssertEqual(ShotFinder.guidance(target: CGRect(x: 550, y: 100, width: 300, height: 400), view: size), .move(x: .right, y: .up))
         if case let .zoomIn(ratio) = ShotFinder.guidance(target: CGRect(x: 225, y: 300, width: 450, height: 600), view: size) {
             XCTAssertEqual(ratio, 2, accuracy: 0.01)
         } else {
@@ -50,6 +53,26 @@ final class ShotFinderTests: XCTestCase {
         }
         XCTAssertEqual(ShotFinder.guidance(target: CGRect(x: 10, y: 10, width: 880, height: 1180), view: size), .ready)
         XCTAssertEqual(ShotFinder.guidance(target: CGRect(x: -100, y: -133, width: 1100, height: 1466), view: size), .zoomOut)
+    }
+
+    func testPhaseFollowsGuidance() {
+        XCTAssertEqual(CameraManager.phase(for: .move(x: .left, y: nil), autoZoomed: false, zooming: false), .guiding)
+        XCTAssertEqual(CameraManager.phase(for: .zoomIn(ratio: 2), autoZoomed: false, zooming: false), .guiding)
+        XCTAssertEqual(CameraManager.phase(for: .zoomIn(ratio: 2), autoZoomed: true, zooming: true), .zooming)
+        // Zoomed once and still short: the lens is at its limit, so this is as good as it gets.
+        XCTAssertEqual(CameraManager.phase(for: .zoomIn(ratio: 1.3), autoZoomed: true, zooming: false), .ready)
+        XCTAssertEqual(CameraManager.phase(for: .ready, autoZoomed: false, zooming: false), .ready)
+    }
+
+    func testMoveCapsuleWordingAndSymbol() {
+        let both = ViewfinderView.moveCapsule(x: .right, y: .up)
+        XCTAssertEqual(both.text, "Move right and up")
+        XCTAssertEqual(both.symbol, "arrow.up.right")
+        let one = ViewfinderView.moveCapsule(x: nil, y: .down)
+        XCTAssertEqual(one.text, "Move down")
+        XCTAssertEqual(one.symbol, "arrow.down")
+        XCTAssertNotNil(UIImage(systemName: both.symbol))
+        XCTAssertNotNil(UIImage(systemName: ViewfinderView.moveCapsule(x: .left, y: .down).symbol))
     }
 
     func testZoomScalesAboutCenter() {

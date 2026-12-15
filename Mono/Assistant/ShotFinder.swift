@@ -5,7 +5,8 @@ import Vision
 /// What the photographer should do next to line up with the found shot.
 enum ShotGuidance: Equatable {
     enum Direction { case up, down, left, right }
-    case move(Direction)
+    /// One or both axes; never both nil.
+    case move(x: Direction?, y: Direction?)
     case zoomIn(ratio: CGFloat)
     case zoomOut
     case ready
@@ -73,10 +74,10 @@ enum ShotFinder {
     static func guidance(target: CGRect, view: CGSize) -> ShotGuidance {
         let short = min(view.width, view.height)
         let dx = target.midX - view.width / 2, dy = target.midY - view.height / 2
-        if max(abs(dx), abs(dy)) > 0.06 * short {
-            if abs(dx) > abs(dy) { return .move(dx < 0 ? .left : .right) }
-            return .move(dy < 0 ? .up : .down)
-        }
+        let limit = 0.06 * short
+        let x: ShotGuidance.Direction? = abs(dx) > limit ? (dx < 0 ? .left : .right) : nil
+        let y: ShotGuidance.Direction? = abs(dy) > limit ? (dy < 0 ? .up : .down) : nil
+        if x != nil || y != nil { return .move(x: x, y: y) }
         let ratio = view.width / target.width
         if ratio > 1.12 { return .zoomIn(ratio: ratio) }
         if ratio < 0.9 { return .zoomOut }

@@ -23,17 +23,18 @@ struct ViewfinderView: View {
             topBar
             Spacer(minLength: 0)
             viewfinder
-            Text(shotInstruction ?? " ")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(ShotTargetOverlay.orange)
-                .animation(nil, value: shotInstruction)
-                .accessibilityHidden(shotInstruction == nil)
             Spacer(minLength: 0)
             if camera.capabilities.chips.count > 0 { lensRow }
             bottomBar
         }
         .padding(.vertical, 8)
         .background(Color.monoBackground.ignoresSafeArea())
+        .sensoryFeedback(.success, trigger: camera.shotPhase) { _, new in new == .ready }
+        .task(id: camera.shotMessage) {
+            guard camera.shotMessage != nil else { return }
+            try? await Task.sleep(for: .seconds(3))
+            camera.shotMessage = nil
+        }
         .fullScreenCover(item: $editSource) { source in
             EditorView(source: source)
         }
@@ -65,6 +66,10 @@ struct ViewfinderView: View {
 
     private var topBar: some View {
         HStack(spacing: 28) {
+            PhotosPicker(selection: $pickerItem, matching: .images, preferredItemEncoding: .current) {
+                Image(systemName: "photo.on.rectangle")
+            }
+            .accessibilityLabel("Import photo")
             if camera.capabilities.hasFlash {
                 Button { camera.flashMode = camera.flashMode.next } label: {
                     Image(systemName: camera.flashMode.symbol)
@@ -80,7 +85,7 @@ struct ViewfinderView: View {
             .accessibilityLabel("Aspect ratio \(camera.aspect.label)")
             if camera.capabilities.hasCamera {
                 Button { camera.guideEnabled.toggle() } label: {
-                    Image(systemName: "viewfinder").foregroundStyle(camera.guideEnabled ? .yellow : .white)
+                    Image(systemName: "squareshape.split.3x3").foregroundStyle(camera.guideEnabled ? .yellow : .white)
                 }
                 .accessibilityLabel(camera.guideEnabled ? "Shooting guide on" : "Shooting guide off")
             }
@@ -111,10 +116,23 @@ struct ViewfinderView: View {
                     camera.setZoom(camera.zoomFactor * scale, animated: false)
                 }, onVerticalDrag: handleDrag)
                 if camera.guideEnabled && camera.capabilities.hasCamera {
-                    GuideOverlayView(hint: camera.liveHint, showsLabel: !camera.isShotActive)
+                    GuideOverlayView(hint: camera.liveHint, showsLabel: shotCapsule == nil)
                 }
-                if let target = camera.shotTarget {
-                    ShotTargetOverlay(target: target, ready: camera.shotGuidance == .ready)
+                if let target = camera.shotTarget, let phase = camera.shotPhase {
+                    ShotTargetOverlay(target: target, phase: phase)
+                }
+                if let capsule = shotCapsule {
+                    Label(capsule.text, systemImage: capsule.symbol)
+                        .font(.footnote.weight(.medium))
+                        .padding(.horizontal, 12).padding(.vertical, 6)
+                        .background(.ultraThinMaterial, in: Capsule())
+                        .environment(\.colorScheme, .dark)
+                        .foregroundStyle(camera.shotPhase == .ready ? ShotTargetOverlay.orange : .white)
+                        .frame(maxHeight: .infinity, alignment: .top).padding(.top, 12)
+                        .id(capsule.text)
+                        .transition(.opacity)
+                        .animation(.easeInOut(duration: 0.2), value: capsule.text)
+                        .allowsHitTesting(false)
                 }
                 if let reticle {
                     RoundedRectangle(cornerRadius: 4).stroke(.yellow, lineWidth: 1.5)
@@ -167,32 +185,32 @@ struct ViewfinderView: View {
 
     // MARK: Lenses
 
-    /// One instruction at a time while finding or following a shot.
-    private var shotInstruction: String? {
-        if camera.isFindingShot { return "Finding the shot…" }
-        switch camera.shotGuidance {
-        case .move(.up)?: return "Move phone up"
-        case .move(.down)?: return "Move phone down"
-        case .move(.left)?: return "Move phone left"
-        case .move(.right)?: return "Move phone right"
-        case let .zoomIn(ratio)?: return "Zoom in to \(LensChipBuilder.label(camera.displayZoom * ratio))"
-        case .zoomOut?: return "Zoom out a little"
-        case .ready?: return "Hold still — shoot"
-        case nil: return camera.shotMessage
+    /// One instruction at a time while finding or following a shot, in the capsule on top of the viewfinder.
+    private var shotCapsule: (symbol: String, text: String)? {
+        switch camera.shotPhase {
+        case nil: return camera.shotMessage.map { ("exclamationmark.circle", $0) }
+        case .holdSteady?: return ("hand.raised", "Hold steady")
+        case .finding?: return ("sparkle.magnifyingglass", "Finding a shot…")
+        case .zooming?: return ("plus.magnifyingglass", "Zooming in")
+        case .ready?: return ("checkmark.circle", "Ready")
+        case .guiding?:
+            switch camera.shotGuidance {
+            case let .move(x, y)?: return Self.moveCapsule(x: x, y: y)
+            case .zoomOut?: return ("minus.magnifyingglass", "Zoom out a little")
+            default: return ("scope", "Hold steady")
+            }
         }
+    }
+
+    /// "Move right and up" with arrow.up.right: SF Symbols put the vertical direction first.
+    nonisolated static func moveCapsule(x: ShotGuidance.Direction?, y: ShotGuidance.Direction?) -> (symbol: String, text: String) {
+        let text = [x, y].compactMap { $0 }.map { "\($0)" }
+        let symbol = [y, x].compactMap { $0 }.map { "\($0)" }
+        return ("arrow." + symbol.joined(separator: "."), "Move " + text.joined(separator: " and "))
     }
 
     private var lensRow: some View {
         HStack(spacing: 14) {
-            if camera.guideEnabled && camera.capabilities.hasCamera {
-                Button { camera.toggleFindShot() } label: {
-                    Image(systemName: "scope")
-                        .frame(width: 36, height: 36)
-                        .background(Circle().fill(camera.isShotActive ? ShotTargetOverlay.orange : Color.monoSurface))
-                        .foregroundStyle(camera.isShotActive ? .black : .white)
-                }
-                .accessibilityLabel(camera.isShotActive ? "Stop following the shot" : "Find the shot")
-            }
             ForEach(camera.capabilities.chips, id: \.self) { chip in
                 let active = isActive(chip)
                 Button { camera.setZoom(chip.zoomFactor, animated: true) } label: {
@@ -230,12 +248,13 @@ struct ViewfinderView: View {
 
     private var bottomBar: some View {
         HStack {
-            PhotosPicker(selection: $pickerItem, matching: .images, preferredItemEncoding: .current) {
-                Image(systemName: "photo.on.rectangle").font(.title2)
-                    .frame(width: 56, height: 56)
-                    .background(RoundedRectangle(cornerRadius: 10).fill(Color.monoSurface))
+            Button {
+                if let shot = camera.lastCapture { editSource = EditSource(data: shot.processedData, aspect: shot.aspect) }
+            } label: {
+                LastShotThumbnail(capture: camera.lastCapture)
             }
-            .accessibilityLabel("Import photo")
+            .disabled(camera.lastCapture == nil)
+            .accessibilityLabel("Edit last photo")
             Spacer()
             Button { camera.capture() } label: {
                 ZStack {
@@ -246,16 +265,32 @@ struct ViewfinderView: View {
             .disabled(!camera.capabilities.hasCamera || camera.isCapturing)
             .accessibilityLabel("Take photo")
             Spacer()
-            Button {
-                if let shot = camera.lastCapture { editSource = EditSource(data: shot.processedData, aspect: shot.aspect) }
-            } label: {
-                LastShotThumbnail(capture: camera.lastCapture)
-            }
-            .disabled(camera.lastCapture == nil)
-            .accessibilityLabel("Edit last photo")
+            findButton
         }
         .foregroundStyle(.white)
         .padding(.horizontal, 28)
+    }
+
+    /// Viewfinder → ✕ while finding or following → ↻ once ready (tap to find again).
+    @ViewBuilder private var findButton: some View {
+        if camera.guideEnabled && camera.capabilities.hasCamera {
+            let phase = camera.shotPhase
+            let busy = phase != nil && phase != .ready
+            Button {
+                if phase == .ready { camera.cancelShot() }
+                camera.toggleFindShot()
+            } label: {
+                Image(systemName: phase == nil ? "viewfinder" : phase == .ready ? "arrow.clockwise" : "xmark")
+                    .font(.title3)
+                    .frame(width: 56, height: 56)
+                    .background(Circle().fill(busy ? ShotTargetOverlay.orange : Color.white.opacity(0.12)))
+                    .foregroundStyle(busy ? .black : .white)
+                    .contentTransition(.symbolEffect(.replace))
+            }
+            .accessibilityLabel(phase == nil ? "Find a shot" : phase == .ready ? "Find another shot" : "Stop finding")
+        } else {
+            Color.clear.frame(width: 56, height: 56)
+        }
     }
 
     private func openSettings() {

@@ -91,26 +91,38 @@ final class CameraManager: NSObject {
     /// "Find the shot": the found frame (normalised preview coordinates) and the next instruction.
     var shotTarget: CGRect?
     var shotGuidance: ShotGuidance?
-    var isFindingShot = false
+    var shotPhase: ShotPhase?
     var shotMessage: String?
 
-    var isShotActive: Bool { isFindingShot || shotTarget != nil }
+    enum ShotPhase { case holdSteady, finding, guiding, zooming, ready }
+
+    var isShotActive: Bool { shotPhase != nil }
     @ObservationIgnored private var autoZoomed = false
     @ObservationIgnored private var lockedUpdates = 0
+    @ObservationIgnored private var zoomingUntil = Date.distantPast
+    @ObservationIgnored private var shotGeneration = 0
 
     func toggleFindShot() {
         if isShotActive {
             cancelShot()
-        } else {
-            shotMessage = nil
-            isFindingShot = true
-            analyzer.requestFind()
+            return
+        }
+        shotMessage = nil
+        shotPhase = .holdSteady
+        shotGeneration += 1
+        let generation = shotGeneration
+        // A short "hold steady" first, so the scan sees a still frame.
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(700))
+            guard let self, self.shotGeneration == generation, self.shotPhase == .holdSteady else { return }
+            self.shotPhase = .finding
+            self.analyzer.requestFind()
         }
     }
 
     func cancelShot() {
         analyzer.cancelShot()
-        isFindingShot = false
+        shotPhase = nil
         shotTarget = nil
         shotGuidance = nil
     }
@@ -118,10 +130,9 @@ final class CameraManager: NSObject {
     private func handleShot(_ update: SceneAnalyzer.ShotUpdate) {
         switch update {
         case let .target(rect, guidance):
-            // Ignore late updates after a cancel.
-            guard isShotActive else { return }
-            if isFindingShot { autoZoomed = false; lockedUpdates = 0 }
-            isFindingShot = false
+            // Ignore late updates after a cancel or during "hold steady".
+            guard let phase = shotPhase, phase != .holdSteady else { return }
+            if phase == .finding { autoZoomed = false; lockedUpdates = 0 }
             shotTarget = rect
             shotGuidance = guidance
             // Locked on: centred and steady for two updates (~0.5 s) → zoom to the frame once per shot.
@@ -129,17 +140,29 @@ final class CameraManager: NSObject {
                 lockedUpdates += 1
                 if lockedUpdates >= 2 {
                     autoZoomed = true
+                    zoomingUntil = Date().addingTimeInterval(0.9)
                     setZoom(zoomFactor * ratio, animated: true)
                 }
             } else {
                 lockedUpdates = 0
             }
+            shotPhase = Self.phase(for: guidance, autoZoomed: autoZoomed, zooming: Date() < zoomingUntil)
         case .notFound:
             cancelShot()
             shotMessage = "No clear subject — point at something"
         case .lost:
             cancelShot()
-            shotMessage = "Lost the shot — tap Find again"
+            shotMessage = "Lost the shot. Tap to find again."
+        }
+    }
+
+    /// After the auto-zoom, still needing zoom means the lens is at its limit: as close as it gets, so ready.
+    nonisolated static func phase(for guidance: ShotGuidance, autoZoomed: Bool, zooming: Bool) -> ShotPhase {
+        if zooming { return .zooming }
+        switch guidance {
+        case .ready: return .ready
+        case .zoomIn: return autoZoomed ? .ready : .guiding
+        case .move, .zoomOut: return .guiding
         }
     }
     var guideEnabled = UserDefaults.standard.bool(forKey: AppSettings.guideEnabled) {

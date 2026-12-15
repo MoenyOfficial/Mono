@@ -5,7 +5,7 @@ A free, open-source iPhone camera that gives your photos a film look and a frame
 ## Features
 
 - **Camera that fits your iPhone.** Mono checks what your phone has and shows only that: the lenses (.5×, 1×, 2×, 3×, 5×), smooth pinch zoom across them, flash, ProRAW on Pro models, and the highest resolution your camera supports.
-- **Find the shot.** Tap the scope button: Mono finds the best composition inside your view, marks it with an orange frame and guides you there ("Move phone up", "Zoom in to 2×", "Hold still — shoot"). The frame stays on the scene as you move. On iOS 18+ it also weighs Apple's on-device photo-quality score.
+- **Find the shot.** Tap the scope button: Mono finds the best composition inside your view, marks it with an orange frame and guides you there ("Move phone up", "Hold still — shoot"). Once you are locked on, it zooms in to the frame by itself. The frame stays on the scene as you move. On iOS 18+ it also weighs Apple's on-device photo-quality score.
 - **Shooting guide.** A thirds grid, a level, and one hint at a time ("Level the phone", "Subject cut off at edge", "Move subject to a third"). This runs on the phone with Apple's Vision framework.
 - **Tap to focus**, then drag up or down to change brightness. Aspect ratios 3:4, 4:5, 1:1 and 9:16.
 - **Your original is always safe.** Every shot is saved to Photos right away, full and uncropped. Edits are saved as a new photo.
@@ -60,7 +60,7 @@ The camera can only be tested on a real iPhone. Before each release, check:
 17. A 48MP save completes with progress shown.
 18. Denying Photos access then saving shows the message, and the edit stays.
 19. Find: the orange frame lands on a clear subject, stays on it while you pan, and the instructions lead to "Hold still — shoot".
-20. Find: zooming keeps the frame on the same spot; pointing away shows "Lost the shot".
+20. Find: once centred, Mono zooms in to the frame by itself (once); manual zooming keeps the frame on the same spot; pointing away shows "Lost the shot".
 
 ## License
 

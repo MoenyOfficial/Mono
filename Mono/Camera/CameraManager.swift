@@ -95,6 +95,8 @@ final class CameraManager: NSObject {
     var shotMessage: String?
 
     var isShotActive: Bool { isFindingShot || shotTarget != nil }
+    @ObservationIgnored private var autoZoomed = false
+    @ObservationIgnored private var lockedUpdates = 0
 
     func toggleFindShot() {
         if isShotActive {
@@ -118,9 +120,20 @@ final class CameraManager: NSObject {
         case let .target(rect, guidance):
             // Ignore late updates after a cancel.
             guard isShotActive else { return }
+            if isFindingShot { autoZoomed = false; lockedUpdates = 0 }
             isFindingShot = false
             shotTarget = rect
             shotGuidance = guidance
+            // Locked on: centred and steady for two updates (~0.5 s) → zoom to the frame once per shot.
+            if case let .zoomIn(ratio) = guidance, !autoZoomed {
+                lockedUpdates += 1
+                if lockedUpdates >= 2 {
+                    autoZoomed = true
+                    setZoom(zoomFactor * ratio, animated: true)
+                }
+            } else {
+                lockedUpdates = 0
+            }
         case .notFound:
             cancelShot()
             shotMessage = "No clear subject — point at something"

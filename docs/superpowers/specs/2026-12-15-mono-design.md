@@ -208,6 +208,8 @@ Owner's request: Mono should point you to the perfect angle, the way Framed's sc
    - also "Finding the shot…", "No clear subject — point at something" and "Lost the shot — tap Find again"
 6. The frame clears on capture, camera flip, aspect change or cancel. While a frame is active, the general hint capsule is hidden; the grid and level stay.
 
-**Not included (owner's choice):** tap-to-auto-zoom, live shutter/ISO readout, haptics.
+**Auto-zoom (owner, later):** once the guidance says "zoom in" on two updates in a row (centred and steady, ~0.5 s), Mono ramps the zoom to the frame, once per found shot.
+
+**Not included (owner's choice):** live shutter/ISO readout, haptics.
 
 **Tests:** the candidate choice, face rule, guidance directions, zoom scaling and registration sign are unit-tested. Registration is skipped if Vision is unavailable in the Simulator.

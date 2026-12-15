@@ -186,3 +186,28 @@ Mono/
 ## 11. Left to the builder
 
 Exact preset numbers, slider ranges, colours and spacing within the rules above; how to split view state; the app icon (simple, original, black/white).
+
+## 12. Addendum 2026-12-15: "Find the shot" (v0.2)
+
+Owner's request: Mono should point you to the perfect angle, the way Framed's scan does. Find the best composition *inside* the current view, mark it, and guide the phone to it. Mono uses its own look (orange, its own wording and icon) and copies none of Framed's branding.
+
+**Flow**
+1. A **Find** button (SF Symbol `scope`) sits in the lens row and is shown when the shooting guide is on. Tapping it again cancels.
+2. On the next analysed frame, Mono runs faces and objectness saliency and scores candidate frames:
+   - 5 scales (35–75% of the view) × an 11×11 grid of positions, all in the current aspect.
+   - **Hard rules:** never cut a face; at least one object fully inside, with a margin.
+   - **Score:** subject near a thirds point, subject fill near 20%, other objects not cut.
+   - **iOS 18+ (owner's choice):** the top 5 distinct candidates are re-ranked with Apple's aesthetics score.
+3. The chosen frame is drawn as an **orange (#FF8A1E) rounded rectangle**, with a dashed line from a centre crosshair to the frame's centre.
+4. **Tracking (owner's choice: follow the image):** each analysed frame is registered against the previous one (Vision translational registration on a ~480px copy). The frame moves with the scene, and zoom changes scale it about the centre. Three failed registrations, or the frame leaving the view, mean "Lost the shot".
+5. One instruction at a time, in orange under the viewfinder:
+   - "Move phone up/down/left/right" (centre off by more than 6% of the short side)
+   - "Zoom in to N×" (frame narrower than 1/1.12 of the view)
+   - "Zoom out a little" (frame wider than the view by more than 10%)
+   - "Hold still — shoot"
+   - also "Finding the shot…", "No clear subject — point at something" and "Lost the shot — tap Find again"
+6. The frame clears on capture, camera flip, aspect change or cancel. While a frame is active, the general hint capsule is hidden; the grid and level stay.
+
+**Not included (owner's choice):** tap-to-auto-zoom, live shutter/ISO readout, haptics.
+
+**Tests:** the candidate choice, face rule, guidance directions, zoom scaling and registration sign are unit-tested. Registration is skipped if Vision is unavailable in the Simulator.

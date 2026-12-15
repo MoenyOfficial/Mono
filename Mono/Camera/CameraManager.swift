@@ -84,6 +84,49 @@ final class CameraManager: NSObject {
         didSet {
             UserDefaults.standard.set(aspect.rawValue, forKey: AppSettings.aspect)
             analyzer.setAspect(aspect)
+            cancelShot()
+        }
+    }
+
+    /// "Find the shot": the found frame (normalised preview coordinates) and the next instruction.
+    var shotTarget: CGRect?
+    var shotGuidance: ShotGuidance?
+    var isFindingShot = false
+    var shotMessage: String?
+
+    var isShotActive: Bool { isFindingShot || shotTarget != nil }
+
+    func toggleFindShot() {
+        if isShotActive {
+            cancelShot()
+        } else {
+            shotMessage = nil
+            isFindingShot = true
+            analyzer.requestFind()
+        }
+    }
+
+    func cancelShot() {
+        analyzer.cancelShot()
+        isFindingShot = false
+        shotTarget = nil
+        shotGuidance = nil
+    }
+
+    private func handleShot(_ update: SceneAnalyzer.ShotUpdate) {
+        switch update {
+        case let .target(rect, guidance):
+            // Ignore late updates after a cancel.
+            guard isShotActive else { return }
+            isFindingShot = false
+            shotTarget = rect
+            shotGuidance = guidance
+        case .notFound:
+            cancelShot()
+            shotMessage = "No clear subject — point at something"
+        case .lost:
+            cancelShot()
+            shotMessage = "Lost the shot — tap Find again"
         }
     }
     var guideEnabled = UserDefaults.standard.bool(forKey: AppSettings.guideEnabled) {
@@ -122,6 +165,7 @@ final class CameraManager: NSObject {
             self.liveHint = hint
             self.liveSubject = subject
         }
+        analyzer.onShot = { [weak self] update in self?.handleShot(update) }
         let center = NotificationCenter.default
         observers.append(center.addObserver(forName: .AVCaptureSessionRuntimeError, object: session, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.handleRuntimeError() }
@@ -184,6 +228,7 @@ final class CameraManager: NSObject {
 
     func flip() {
         guard capabilities.hasCamera else { return }
+        cancelShot()
         let front = !isFront
         sessionQueue.async { [weak self] in self?.configure(front: front) }
     }
@@ -220,6 +265,7 @@ final class CameraManager: NSObject {
         }
         // ProRAW formats only appear in availableRawPhotoPixelFormatTypes after this is enabled.
         photoOutput.isAppleProRAWEnabled = photoOutput.isAppleProRAWSupported
+        analyzer.setDevice(dev)
         configureGuideOutput(front: front)
         session.commitConfiguration()
 
@@ -263,6 +309,7 @@ final class CameraManager: NSObject {
     private func updateGuide() {
         guideActive = guideEnabled
         if !guideEnabled {
+            cancelShot()
             liveHint = .looksGood
             liveSubject = nil
         }
@@ -348,6 +395,7 @@ final class CameraManager: NSObject {
     func capture() {
         guard capabilities.hasCamera, !isCapturing else { return }
         isCapturing = true
+        cancelShot()
         let angle = rotationCoordinator?.videoRotationAngleForHorizonLevelCapture
         let useRaw = rawEnabled && capabilities.supportsProRAW
         let flash = capabilities.hasFlash ? flashMode.avMode : .off

@@ -17,14 +17,49 @@ final class SceneAnalyzer: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
     /// Hint plus the subject in normalised preview coordinates (top-left origin).
     var onLive: (@MainActor (Hint, CGRect?) -> Void)?
 
+    enum ShotUpdate {
+        /// Target in normalised preview coordinates (top-left origin) plus the next instruction.
+        case target(CGRect, ShotGuidance)
+        case notFound, lost
+    }
+    /// "Find the shot" results, delivered on the main actor.
+    var onShot: (@MainActor (ShotUpdate) -> Void)?
+
+    private struct Shared {
+        var tilt = 0.0
+        var aspect = AspectRatio.r3x4
+        var findRequested = false
+        var cancelRequested = false
+        var device: AVCaptureDevice?
+    }
+
     private let queue = DispatchQueue(label: "mono.analysis")
     private let motion = CMMotionManager()
-    private let state = OSAllocatedUnfairLock(initialState: (tilt: 0.0, aspect: AspectRatio.r3x4))
+    private let state = OSAllocatedUnfairLock(initialState: Shared())
     private var lastAnalysis: CFTimeInterval = 0
     private var stabilizer = HintStabilizer()
 
+    // Shot tracking, analysis queue only. Target is in buffer pixels, top-left origin.
+    private var shotTarget: CGRect?
+    private var previousSmall: CGImage?
+    private var lastZoom: CGFloat = 1
+    private var registrationFailures = 0
+    private static let trackingWidth: CGFloat = 480
+
     func setAspect(_ aspect: AspectRatio) {
         state.withLock { $0.aspect = aspect }
+    }
+
+    func setDevice(_ device: AVCaptureDevice?) {
+        state.withLock { $0.device = device }
+    }
+
+    func requestFind() {
+        state.withLock { $0.findRequested = true; $0.cancelRequested = true }
+    }
+
+    func cancelShot() {
+        state.withLock { $0.findRequested = false; $0.cancelRequested = true }
     }
 
     func attach(to output: AVCaptureVideoDataOutput) {
@@ -42,6 +77,7 @@ final class SceneAnalyzer: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
     func detach(from output: AVCaptureVideoDataOutput) {
         output.setSampleBufferDelegate(nil, queue: nil)
         motion.stopDeviceMotionUpdates()
+        cancelShot()
     }
 
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
@@ -76,6 +112,93 @@ final class SceneAnalyzer: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         DispatchQueue.main.async {
             MainActor.assumeIsolated { callback?(shown, normalised) }
         }
+
+        trackShot(buffer: buffer, size: bufferSize, visible: visible, aspect: aspect, faces: faceRects)
+    }
+
+    // MARK: Find the shot
+
+    private func trackShot(buffer: CVPixelBuffer, size: CGSize, visible: CGRect, aspect: AspectRatio, faces: [CGRect]) {
+        let (find, cancel, zoom) = state.withLock { s -> (Bool, Bool, CGFloat) in
+            let result = (s.findRequested, s.cancelRequested, s.device?.videoZoomFactor ?? 1)
+            s.findRequested = false
+            s.cancelRequested = false
+            return result
+        }
+        if cancel {
+            shotTarget = nil
+            previousSmall = nil
+        }
+        guard find || shotTarget != nil, let small = Self.downscale(buffer, toWidth: Self.trackingWidth) else { return }
+
+        if find {
+            guard let best = findShot(buffer: buffer, size: size, visible: visible, aspect: aspect, faces: faces) else {
+                notify(.notFound)
+                return
+            }
+            shotTarget = best
+            lastZoom = zoom
+            registrationFailures = 0
+        } else if var t = shotTarget {
+            if abs(zoom - lastZoom) > 0.01 {
+                // Zooming scales the scene about the centre; registration can't compare different zooms.
+                t = ShotFinder.scaled(t, about: CGPoint(x: size.width / 2, y: size.height / 2), by: zoom / lastZoom)
+                lastZoom = zoom
+            } else if let prev = previousSmall, let v = ShotFinder.contentShift(from: prev, to: small) {
+                let k = size.width / Self.trackingWidth
+                t = t.offsetBy(dx: v.dx * k, dy: v.dy * k)
+                registrationFailures = 0
+            } else {
+                registrationFailures += 1
+            }
+            if registrationFailures >= 3 || !visible.insetBy(dx: -t.width, dy: -t.height).contains(CGPoint(x: t.midX, y: t.midY)) {
+                shotTarget = nil
+                previousSmall = nil
+                notify(.lost)
+                return
+            }
+            shotTarget = t
+        }
+        previousSmall = small
+
+        guard let t = shotTarget else { return }
+        let local = t.offsetBy(dx: -visible.minX, dy: -visible.minY)
+        let guidance = ShotFinder.guidance(target: local, view: visible.size)
+        let normalised = CGRect(x: local.minX / visible.width, y: local.minY / visible.height,
+                                width: local.width / visible.width, height: local.height / visible.height)
+        notify(.target(normalised, guidance))
+    }
+
+    private func findShot(buffer: CVPixelBuffer, size: CGSize, visible: CGRect, aspect: AspectRatio, faces: [CGRect]) -> CGRect? {
+        let objectness = VNGenerateObjectnessBasedSaliencyImageRequest()
+        try? VNImageRequestHandler(cvPixelBuffer: buffer, orientation: .up).perform([objectness])
+        let objects = (objectness.results?.first?.salientObjects ?? []).map { Self.pixels($0.boundingBox, in: size) }
+        let shots = ShotFinder.best(in: visible, aspect: aspect, objects: objects, faces: faces)
+        guard shots.count > 1, #available(iOS 18.0, *), let big = Self.downscale(buffer, toWidth: 960) else { return shots.first }
+
+        // iOS 18+: re-rank the top frames with Apple's aesthetics score; rule rank breaks ties.
+        let s = 960 / size.width
+        var best = shots[0], bestScore = -Float.greatestFiniteMagnitude
+        for (i, r) in shots.enumerated() {
+            let crop = big.cropping(to: CGRect(x: r.minX * s, y: r.minY * s, width: r.width * s, height: r.height * s).integral)
+            let score = (crop.flatMap(ShotFinder.aestheticScore) ?? 0) - Float(i) * 0.1
+            if score > bestScore { best = r; bestScore = score }
+        }
+        return best
+    }
+
+    private func notify(_ update: ShotUpdate) {
+        let callback = onShot
+        DispatchQueue.main.async {
+            MainActor.assumeIsolated { callback?(update) }
+        }
+    }
+
+    private static func downscale(_ buffer: CVPixelBuffer, toWidth width: CGFloat) -> CGImage? {
+        let ci = CIImage(cvPixelBuffer: buffer)
+        let k = width / ci.extent.width
+        let scaled = ci.transformed(by: CGAffineTransform(scaleX: k, y: k))
+        return FilmProcessor.shared.context.createCGImage(scaled, from: scaled.extent)
     }
 
     /// Vision's normalised, bottom-left rect → pixels, top-left origin.

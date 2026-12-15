@@ -3,6 +3,8 @@ import SwiftUI
 /// Thirds grid, level line and one hint. Never part of the captured photo.
 struct GuideOverlayView: View {
     let hint: Hint
+    /// Hidden while following a found shot, which has its own instruction.
+    var showsLabel = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -25,14 +27,16 @@ struct GuideOverlayView: View {
                         .position(x: w / 2, y: h / 2)
                 }
 
-                label
-                    .font(.footnote.weight(.semibold))
-                    .padding(.horizontal, 12).padding(.vertical, 6)
-                    .background(.black.opacity(0.55), in: Capsule())
-                    .foregroundStyle(.white)
-                    .position(x: w / 2, y: 22)
-                    .id(hint.kind)
-                    .transition(.opacity)
+                if showsLabel {
+                    label
+                        .font(.footnote.weight(.semibold))
+                        .padding(.horizontal, 12).padding(.vertical, 6)
+                        .background(.black.opacity(0.55), in: Capsule())
+                        .foregroundStyle(.white)
+                        .position(x: w / 2, y: 22)
+                        .id(hint.kind)
+                        .transition(.opacity)
+                }
             }
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: hint.kind)
         }

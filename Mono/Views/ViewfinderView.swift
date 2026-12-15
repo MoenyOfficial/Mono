@@ -23,6 +23,11 @@ struct ViewfinderView: View {
             topBar
             Spacer(minLength: 0)
             viewfinder
+            Text(shotInstruction ?? " ")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(ShotTargetOverlay.orange)
+                .animation(nil, value: shotInstruction)
+                .accessibilityHidden(shotInstruction == nil)
             Spacer(minLength: 0)
             if camera.capabilities.chips.count > 0 { lensRow }
             bottomBar
@@ -106,7 +111,10 @@ struct ViewfinderView: View {
                     camera.setZoom(camera.zoomFactor * scale, animated: false)
                 }, onVerticalDrag: handleDrag)
                 if camera.guideEnabled && camera.capabilities.hasCamera {
-                    GuideOverlayView(hint: camera.liveHint)
+                    GuideOverlayView(hint: camera.liveHint, showsLabel: !camera.isShotActive)
+                }
+                if let target = camera.shotTarget {
+                    ShotTargetOverlay(target: target, ready: camera.shotGuidance == .ready)
                 }
                 if let reticle {
                     RoundedRectangle(cornerRadius: 4).stroke(.yellow, lineWidth: 1.5)
@@ -159,8 +167,32 @@ struct ViewfinderView: View {
 
     // MARK: Lenses
 
+    /// One instruction at a time while finding or following a shot.
+    private var shotInstruction: String? {
+        if camera.isFindingShot { return "Finding the shot…" }
+        switch camera.shotGuidance {
+        case .move(.up)?: return "Move phone up"
+        case .move(.down)?: return "Move phone down"
+        case .move(.left)?: return "Move phone left"
+        case .move(.right)?: return "Move phone right"
+        case let .zoomIn(ratio)?: return "Zoom in to \(LensChipBuilder.label(camera.displayZoom * ratio))"
+        case .zoomOut?: return "Zoom out a little"
+        case .ready?: return "Hold still — shoot"
+        case nil: return camera.shotMessage
+        }
+    }
+
     private var lensRow: some View {
         HStack(spacing: 14) {
+            if camera.guideEnabled && camera.capabilities.hasCamera {
+                Button { camera.toggleFindShot() } label: {
+                    Image(systemName: "scope")
+                        .frame(width: 36, height: 36)
+                        .background(Circle().fill(camera.isShotActive ? ShotTargetOverlay.orange : Color.monoSurface))
+                        .foregroundStyle(camera.isShotActive ? .black : .white)
+                }
+                .accessibilityLabel(camera.isShotActive ? "Stop following the shot" : "Find the shot")
+            }
             ForEach(camera.capabilities.chips, id: \.self) { chip in
                 let active = isActive(chip)
                 Button { camera.setZoom(chip.zoomFactor, animated: true) } label: {

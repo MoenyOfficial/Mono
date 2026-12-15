@@ -74,6 +74,12 @@ struct ViewfinderView: View {
                 Text(camera.aspect.label).font(.system(.subheadline, design: .monospaced).weight(.semibold))
             }
             .accessibilityLabel("Aspect ratio \(camera.aspect.label)")
+            if camera.capabilities.hasCamera {
+                Button { camera.guideEnabled.toggle() } label: {
+                    Image(systemName: "viewfinder").foregroundStyle(camera.guideEnabled ? .yellow : .white)
+                }
+                .accessibilityLabel(camera.guideEnabled ? "Shooting guide on" : "Shooting guide off")
+            }
             if camera.capabilities.supportsProRAW {
                 Button { camera.rawEnabled.toggle() } label: {
                     Text("RAW").font(.subheadline.weight(.bold))
@@ -100,6 +106,9 @@ struct ViewfinderView: View {
                 CameraPreviewView(camera: camera, onTap: handleTap, onPinch: { scale in
                     camera.setZoom(camera.zoomFactor * scale, animated: false)
                 }, onVerticalDrag: handleDrag)
+                if camera.guideEnabled && camera.capabilities.hasCamera {
+                    GuideOverlayView(hint: camera.liveHint)
+                }
                 if let reticle {
                     RoundedRectangle(cornerRadius: 4).stroke(.yellow, lineWidth: 1.5)
                         .frame(width: 72, height: 72)

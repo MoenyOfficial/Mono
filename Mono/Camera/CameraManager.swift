@@ -81,8 +81,19 @@ final class CameraManager: NSObject {
         didSet { UserDefaults.standard.set(rawEnabled, forKey: AppSettings.rawEnabled) }
     }
     var aspect = AspectRatio(rawValue: UserDefaults.standard.string(forKey: AppSettings.aspect) ?? "") ?? .r3x4 {
-        didSet { UserDefaults.standard.set(aspect.rawValue, forKey: AppSettings.aspect) }
+        didSet {
+            UserDefaults.standard.set(aspect.rawValue, forKey: AppSettings.aspect)
+            analyzer.setAspect(aspect)
+        }
     }
+    var guideEnabled = UserDefaults.standard.bool(forKey: AppSettings.guideEnabled) {
+        didSet {
+            UserDefaults.standard.set(guideEnabled, forKey: AppSettings.guideEnabled)
+            updateGuide()
+        }
+    }
+    var liveHint: Hint = .looksGood
+    var liveSubject: CGRect?
 
     /// Zoom as shown to the user, relative to the 1× lens.
     var displayZoom: CGFloat { zoomFactor / capabilities.baseZoom }
@@ -98,11 +109,19 @@ final class CameraManager: NSObject {
     @ObservationIgnored private var rotationObservation: NSKeyValueObservation?
     @ObservationIgnored private var restartedAfterError = false
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
-    /// Called on the session queue after (re)configuration, so the guide can re-attach its output.
-    @ObservationIgnored nonisolated(unsafe) var onConfigured: ((AVCaptureDevice) -> Void)?
+    @ObservationIgnored nonisolated let analyzer = SceneAnalyzer()
+    /// Mirror of `guideEnabled` readable on the session queue.
+    @ObservationIgnored nonisolated(unsafe) private var guideActive = false
 
     override init() {
         super.init()
+        guideActive = guideEnabled
+        analyzer.setAspect(aspect)
+        analyzer.onLive = { [weak self] hint, subject in
+            guard let self, self.guideEnabled else { return }
+            self.liveHint = hint
+            self.liveSubject = subject
+        }
         let center = NotificationCenter.default
         observers.append(center.addObserver(forName: .AVCaptureSessionRuntimeError, object: session, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.handleRuntimeError() }
@@ -201,7 +220,7 @@ final class CameraManager: NSObject {
         }
         // ProRAW formats only appear in availableRawPhotoPixelFormatTypes after this is enabled.
         photoOutput.isAppleProRAWEnabled = photoOutput.isAppleProRAWSupported
-        onConfigured?(dev)
+        configureGuideOutput(front: front)
         session.commitConfiguration()
 
         let caps = CapabilityProbe.probe(device: dev, output: photoOutput)
@@ -217,6 +236,43 @@ final class CameraManager: NSObject {
             self.zoomFactor = start
             self.exposureBias = 0
             self.setupRotation()
+        }
+    }
+
+    /// Adds or removes the analysis output. Call inside begin/commitConfiguration on the session queue.
+    nonisolated private func configureGuideOutput(front: Bool) {
+        if guideActive {
+            if !session.outputs.contains(videoDataOutput), session.canAddOutput(videoDataOutput) {
+                session.addOutput(videoDataOutput)
+            }
+            if let c = videoDataOutput.connection(with: .video) {
+                // UI is portrait-only: upright buffers, mirrored like the front preview.
+                if c.isVideoRotationAngleSupported(90) { c.videoRotationAngle = 90 }
+                if c.isVideoMirroringSupported {
+                    c.automaticallyAdjustsVideoMirroring = false
+                    c.isVideoMirrored = front
+                }
+            }
+            analyzer.attach(to: videoDataOutput)
+        } else {
+            if session.outputs.contains(videoDataOutput) { session.removeOutput(videoDataOutput) }
+            analyzer.detach(from: videoDataOutput)
+        }
+    }
+
+    private func updateGuide() {
+        guideActive = guideEnabled
+        if !guideEnabled {
+            liveHint = .looksGood
+            liveSubject = nil
+        }
+        guard configured else { return }
+        let front = isFront
+        sessionQueue.async { [weak self] in
+            guard let self, !self.session.inputs.isEmpty else { return }
+            self.session.beginConfiguration()
+            self.configureGuideOutput(front: front)
+            self.session.commitConfiguration()
         }
     }
 

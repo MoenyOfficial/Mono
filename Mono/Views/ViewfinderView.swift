@@ -30,7 +30,7 @@ struct ViewfinderView: View {
         .padding(.vertical, 8)
         .background(Color.monoBackground.ignoresSafeArea())
         .fullScreenCover(item: $editSource) { source in
-            editor(for: source)
+            EditorView(source: source)
         }
         .onChange(of: pickerItem) { _, item in
             guard let item else { return }
@@ -50,11 +50,6 @@ struct ViewfinderView: View {
             Button("Open Settings") { openSettings() }
             Button("OK", role: .cancel) {}
         }
-    }
-
-    @ViewBuilder private func editor(for source: EditSource) -> some View {
-        // Replaced by EditorView in Task 8.
-        Text("Editor").onTapGesture { editSource = nil }
     }
 
     // MARK: Top bar

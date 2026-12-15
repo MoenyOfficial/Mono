@@ -391,6 +391,8 @@ final class CameraManager: NSObject {
         } catch {
             errorMessage = "The original couldn't be saved: \(error.localizedDescription)"
         }
+        // On success Photos moved the DNG; on failure don't leave a 25–75MB file in tmp.
+        if let rawURL { try? FileManager.default.removeItem(at: rawURL) }
     }
 }
 

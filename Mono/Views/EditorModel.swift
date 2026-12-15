@@ -26,7 +26,10 @@ final class EditorModel {
     @ObservationIgnored private var metadata = PhotoMetadata()
     @ObservationIgnored private var autoCropRect = CGRect(x: 0, y: 0, width: 1, height: 1)
     @ObservationIgnored private var centerCropRect = CGRect(x: 0, y: 0, width: 1, height: 1)
-    @ObservationIgnored private var renderTask: Task<Void, Never>?
+    @ObservationIgnored private var rendering = false
+    @ObservationIgnored private var renderAgain = false
+    /// The photo couldn't be decoded; the view shows a message instead of a spinner.
+    var unreadable = false
 
     init(source: EditSource, analyze: @escaping (CGImage) async -> SceneReport = SceneAnalyzer.analyze) {
         self.source = source
@@ -51,10 +54,10 @@ final class EditorModel {
     func prepare() async {
         let data = source.data
         guard let thumb = await Task.detached(priority: .userInitiated, operation: { ImageLoader.thumbnail(data, maxPixel: 2048) }).value else {
+            unreadable = true
             message = .failed("Couldn't open that photo.")
             return
         }
-        thumbnail = thumb
         metadata = ExifExtractor.metadata(from: data)
 
         let report = await analyze(thumb)
@@ -71,6 +74,7 @@ final class EditorModel {
         e.cropNormalized = autoCropRect
         cropMode = .auto
         edit = e
+        thumbnail = thumb  // set after `edit`, so the didSet doesn't schedule a second first render
         await renderPreview()
     }
 
@@ -79,21 +83,30 @@ final class EditorModel {
         edit.cropNormalized = mode == .auto ? autoCropRect : centerCropRect
     }
 
+    /// At most one render runs; edits made meanwhile trigger exactly one more render with the newest state.
     private func schedulePreview() {
         guard thumbnail != nil else { return }
-        renderTask?.cancel()
-        renderTask = Task { await renderPreview() }
+        if rendering {
+            renderAgain = true
+            return
+        }
+        rendering = true
+        Task {
+            repeat {
+                renderAgain = false
+                await renderPreview()
+            } while renderAgain
+            rendering = false
+        }
     }
 
     /// Renders the downscaled preview through the same pipeline as the export.
     func renderPreview() async {
         guard let thumb = thumbnail else { return }
         let edit = self.edit, meta = metadata, n = frameNumber
-        let image = await Task.detached(priority: .userInitiated) {
+        preview = await Task.detached(priority: .userInitiated) {
             Exporter.compose(thumb, edit: edit, metadata: meta, frameNumber: n)
         }.value
-        // Latest edit wins: drop renders for edits that have since changed.
-        if !Task.isCancelled && edit == self.edit { preview = image }
     }
 
     func save() async {

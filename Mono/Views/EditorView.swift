@@ -76,6 +76,8 @@ struct EditorView: View {
         ZStack {
             if let preview = model.preview {
                 Image(decorative: preview, scale: 1).resizable().scaledToFit()
+            } else if model.unreadable {
+                Text("Mono can't open this photo.").foregroundStyle(.white.opacity(0.7))
             } else {
                 ProgressView().tint(.white)
             }

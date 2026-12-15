@@ -49,6 +49,18 @@ final class EditorModelTests: XCTestCase {
         XCTAssertNotNil(m.preview)
     }
 
+    func testRapidEditsEndOnLatestEdit() async throws {
+        let m = model(width: 400, height: 300, aspect: .original, report: SceneReport())
+        await m.prepare()
+        for style in [FrameStyle.plain, .white, .negative, .specs, .plain, .black] { m.edit.frame = style }
+        let expected = FrameRenderer.insets(for: .black, imageSize: CGSize(width: 400, height: 300))
+        let size = { (m.preview?.width ?? 0, m.preview?.height ?? 0) }
+        for _ in 0..<100 where size() != (400 + expected.left + expected.right, 300 + expected.top + expected.bottom) {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        XCTAssertTrue(size() == (400 + expected.left + expected.right, 300 + expected.top + expected.bottom), "\(size())")
+    }
+
     func testRotatedImportPreviewUpright() async throws {
         let m = model(width: 400, height: 300, aspect: .original, orientation: 6, report: SceneReport())
         await m.prepare()

@@ -37,9 +37,13 @@ enum Exporter {
     }
 
     static func render(_ data: Data, edit: EditState, frameNumber: Int) throws -> (image: Data, uti: String) {
-        guard let upright = ImageLoader.upright(data) else { throw ExportError.unreadable }
         let meta = ExifExtractor.metadata(from: data)
-        let out = compose(upright, edit: edit, metadata: meta, frameNumber: frameNumber)
+        // Scoped so the full-size decode is released before encoding.
+        let composed: CGImage? = autoreleasepool {
+            guard let upright = ImageLoader.upright(data) else { return nil }
+            return compose(upright, edit: edit, metadata: meta, frameNumber: frameNumber)
+        }
+        guard let out = composed else { throw ExportError.unreadable }
 
         let types = CGImageDestinationCopyTypeIdentifiers() as? [String] ?? []
         let uti = types.contains(UTType.heic.identifier) ? UTType.heic.identifier : UTType.jpeg.identifier

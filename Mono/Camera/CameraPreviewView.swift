@@ -34,7 +34,7 @@ struct CameraPreviewView: UIViewRepresentable {
         context.coordinator.parent = self
     }
 
-    final class Coordinator: NSObject {
+    @MainActor final class Coordinator: NSObject {
         var parent: CameraPreviewView
         init(_ parent: CameraPreviewView) { self.parent = parent }
 

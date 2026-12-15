@@ -15,7 +15,7 @@ struct MonoApp: App {
             ViewfinderView(camera: camera)
                 .preferredColorScheme(.dark)
         }
-        .onChange(of: scenePhase) { _, phase in
+        .onChange(of: scenePhase, initial: true) { _, phase in
             switch phase {
             case .active: camera.start()
             case .background: camera.stop()

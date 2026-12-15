@@ -63,10 +63,13 @@ enum FrameRenderer {
         case .white, .specs: fill(ctx, full, hex: 0xFFFFFF)
         case .paper:
             fill(ctx, full, hex: 0xF3EEE3)
-            if let noise = paperNoise(width: w, height: h) {
+            if let noise = paperNoise {
+                ctx.saveGState()
                 ctx.setAlpha(0.04)
-                ctx.draw(noise, in: full)
-                ctx.setAlpha(1)
+                ctx.clip(to: full)
+                // A small tile repeated, instead of a full-size noise image (saves ~250MB at 48MP).
+                ctx.draw(noise, in: CGRect(x: 0, y: 0, width: noise.width, height: noise.height), byTiling: true)
+                ctx.restoreGState()
             }
         case .black: fill(ctx, full, hex: 0x0B0B0B)
         case .negative: fill(ctx, full, hex: 0x121212)
@@ -98,7 +101,10 @@ enum FrameRenderer {
         ctx.fill(rect)
     }
 
-    private static func paperNoise(width: Int, height: Int) -> CGImage? {
+    private static let paperNoise: CGImage? = makeNoiseTile(size: 256)
+
+    private static func makeNoiseTile(size: Int) -> CGImage? {
+        let width = size, height = size
         let m = CIFilter(name: "CIColorMatrix")!
         m.setValue(CIFilter(name: "CIRandomGenerator")!.outputImage, forKey: kCIInputImageKey)
         let g = CIVector(x: 0, y: 1, z: 0, w: 0)
@@ -110,7 +116,10 @@ enum FrameRenderer {
     }
 
     private static func line(_ text: String, font: UIFont, hex: Int) -> CTLine {
-        let attr = NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: UIColor(cgColor: color(hex))])
+        let attr = NSAttributedString(string: text, attributes: [
+            .font: font,
+            NSAttributedString.Key(kCTForegroundColorAttributeName as String): color(hex),
+        ])
         return CTLineCreateWithAttributedString(attr)
     }
 

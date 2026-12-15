@@ -32,6 +32,10 @@ struct ViewfinderView: View {
         .fullScreenCover(item: $editSource) { source in
             EditorView(source: source)
         }
+        // Pause the camera, Vision and motion while editing: frees memory and heat for full-res export.
+        .onChange(of: editSource?.id) { _, id in
+            if id == nil { camera.start() } else { camera.stop() }
+        }
         .onChange(of: pickerItem) { _, item in
             guard let item else { return }
             Task {

@@ -68,8 +68,13 @@ enum ExifExtractor {
 enum ImageLoader {
     /// Full resolution with EXIF orientation applied.
     static func upright(_ data: Data) -> CGImage? {
-        guard let ci = CIImage(data: data, options: [.applyOrientationProperty: true]) else { return nil }
-        return FilmProcessor.shared.context.createCGImage(ci, from: ci.extent)
+        // ImageIO decode at full size: one 8-bit buffer, no CoreImage float intermediates (matters at 48MP).
+        guard let src = CGImageSourceCreateWithData(data as CFData, nil),
+              let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any],
+              let w = (props[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue,
+              let h = (props[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue
+        else { return nil }
+        return thumbnail(data, maxPixel: max(w, h))
     }
 
     static func thumbnail(_ data: Data, maxPixel: Int = 2048) -> CGImage? {

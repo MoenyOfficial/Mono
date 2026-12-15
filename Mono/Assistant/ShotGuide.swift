@@ -35,8 +35,12 @@ enum ShotGuide {
             return .subjectAtEdge
         }
         let c = CGPoint(x: s.midX, y: s.midY)
-        let thirds = [1.0 / 3, 2.0 / 3].flatMap { fx in [1.0 / 3, 2.0 / 3].map { fy in CGPoint(x: frame.width * fx, y: frame.height * fy) } }
-        let nearest = thirds.min { hypot($0.x - c.x, $0.y - c.y) < hypot($1.x - c.x, $1.y - c.y) }!
+        var nearest = CGPoint.zero
+        var nearestDistance = CGFloat.greatestFiniteMagnitude
+        for p in thirdsPoints(in: CGRect(origin: .zero, size: frame)) {
+            let d = hypot(p.x - c.x, p.y - c.y)
+            if d < nearestDistance { nearestDistance = d; nearest = p }
+        }
         let dx = nearest.x - c.x, dy = nearest.y - c.y
         let distance = hypot(dx, dy)
         if distance > 0.10 * short { return .moveToThird(dx: dx / distance, dy: dy / distance) }

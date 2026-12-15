@@ -1,5 +1,16 @@
 import CoreGraphics
 
+/// The four rule-of-thirds intersections of `rect`.
+func thirdsPoints(in rect: CGRect) -> [CGPoint] {
+    let xs: [CGFloat] = [rect.minX + rect.width / 3, rect.minX + rect.width * 2 / 3]
+    let ys: [CGFloat] = [rect.minY + rect.height / 3, rect.minY + rect.height * 2 / 3]
+    var points: [CGPoint] = []
+    for x in xs {
+        for y in ys { points.append(CGPoint(x: x, y: y)) }
+    }
+    return points
+}
+
 enum AutoCrop {
     /// Best crop of `aspect`: keeps every face whole, puts the subject nearest a thirds point.
     /// All rects in pixels, top-left origin.
@@ -29,10 +40,11 @@ enum AutoCrop {
         let pool = keepsFaces.isEmpty ? candidates : keepsFaces
 
         func score(_ c: CGRect) -> CGFloat {
-            let points = [1.0 / 3, 2.0 / 3].flatMap { fx in
-                [1.0 / 3, 2.0 / 3].map { fy in CGPoint(x: c.minX + c.width * fx, y: c.minY + c.height * fy) }
+            var best = CGFloat.greatestFiniteMagnitude
+            for p in thirdsPoints(in: c) {
+                best = min(best, hypot(p.x - target.x, p.y - target.y))
             }
-            return points.map { hypot($0.x - target.x, $0.y - target.y) }.min()!
+            return best
         }
         func distanceFromCenter(_ c: CGRect) -> CGFloat { abs(c.minX - center.minX) + abs(c.minY - center.minY) }
 

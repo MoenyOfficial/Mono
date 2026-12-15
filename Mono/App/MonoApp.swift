@@ -2,13 +2,25 @@ import SwiftUI
 
 @main
 struct MonoApp: App {
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var camera: CameraManager
+
+    init() {
+        AppSettings.registerDefaults()
+        _camera = State(initialValue: CameraManager())
+    }
+
     var body: some Scene {
         WindowGroup {
-            ZStack {
-                Color.monoBackground.ignoresSafeArea()
-                Text("Mono").foregroundStyle(.white)
+            ViewfinderView(camera: camera)
+                .preferredColorScheme(.dark)
+        }
+        .onChange(of: scenePhase) { _, phase in
+            switch phase {
+            case .active: camera.start()
+            case .background: camera.stop()
+            default: break
             }
-            .preferredColorScheme(.dark)
         }
     }
 }

@@ -12,7 +12,8 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-latest
+    # Intel runners: arm64 macOS runners are capacity-constrained and repeatedly never picked up the job.
+    runs-on: macos-15-intel
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
@@ -27,7 +28,7 @@ jobs:
           set -o pipefail
           UDID=$(xcrun simctl list devices available -j | jq -r '[.devices | to_entries[] | select(.key|test("iOS")) | .value[] | select(.name|test("^iPhone"))][0].udid')
           echo "Simulator: $UDID"
-          echo "::notice::Simulator $UDID"
+          echo "::notice::Simulator $UDID — $(xcodebuild -version | head -1)"
           xcodebuild test -project Mono.xcodeproj -scheme Mono -destination "id=$UDID" > test.log 2>&1 || true
           grep -E "Test Case .*(passed|failed|skipped)|\*\* TEST" test.log || true
           # Surface compile errors and test failures as public annotations (file:line[:col]: error: msg).

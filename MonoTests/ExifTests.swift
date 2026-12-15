@@ -12,7 +12,7 @@ final class ExifTests: XCTestCase {
         return makeJPEG(width: width, height: height, properties: props)
     }
 
-    func testReadsFullExif() {
+    func testReadsFullExif() throws {
         let data = jpeg(model: "iPhone 15 Pro", exif: [
             kCGImagePropertyExifFNumber: 1.8,
             kCGImagePropertyExifExposureTime: 0.008,

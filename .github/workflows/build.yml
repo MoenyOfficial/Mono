@@ -1,0 +1,51 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Generate Xcode project
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      - name: Test on iOS Simulator
+        run: |
+          set -o pipefail
+          UDID=$(xcrun simctl list devices available -j | jq -r '[.devices | to_entries[] | select(.key|test("iOS")) | .value[] | select(.name|test("^iPhone"))][0].udid')
+          echo "Simulator: $UDID"
+          xcodebuild test -project Mono.xcodeproj -scheme Mono -destination "id=$UDID" | tee test.log | grep -E "Test Case|error:|warning: .*Mono/|\*\* TEST" || true
+          grep -q "\*\* TEST SUCCEEDED \*\*" test.log
+
+      - name: Build unsigned IPA
+        run: |
+          set -o pipefail
+          xcodebuild build -project Mono.xcodeproj -scheme Mono -configuration Release \
+            -sdk iphoneos -destination generic/platform=iOS -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" | tail -n 30
+          mkdir Payload
+          cp -R build/Build/Products/Release-iphoneos/Mono.app Payload/
+          zip -qry Mono.ipa Payload
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Mono-ipa
+          path: Mono.ipa
+
+      - name: Attach IPA to release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" Mono.ipa --generate-notes

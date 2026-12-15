@@ -1,0 +1,8 @@
+*.xcodeproj
+Mono/Resources/Info.plist
+build/
+DerivedData/
+Payload/
+*.ipa
+.DS_Store
+.superpowers/
